@@ -537,3 +537,47 @@ test("node -e with the script's code starts the picker", () => {
     { input: "", timeout: 3000, encoding: "utf8" });
   assert.ok(r.stdout.startsWith("\x1b[?1049h"), JSON.stringify(r.stdout.slice(0, 80)));
 });
+
+// --- Rex focuses the layout's last pane when the picker closes, so the picker hands the focus back
+
+// Runs the picker over a fake `rex` and a pretend terminal, types `keys`, and
+// returns the API methods it called, in order.
+function drive(t, keys, { zoomed = "0", broken = false } = {}) {
+  const { spawnSync } = require("node:child_process");
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rex-hints-"));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const log = path.join(dir, "log");
+  fs.writeFileSync(path.join(dir, "rex"), `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] === "block") {
+  if (${broken}) process.exit(1);
+  const r = { size: { rows: 5, columns: 40 }, format: { content: "/tmp/a/b", eof: true } }[args[6]];
+  console.log(JSON.stringify(r));
+} else {
+  const body = JSON.parse(require("fs").readFileSync(0, "utf8"));
+  require("fs").appendFileSync(${JSON.stringify(log)}, JSON.stringify([args[4], body]) + "\\n");
+}
+`, { mode: 0o755 });
+  const tty = path.join(dir, "tty.js");
+  fs.writeFileSync(tty, "process.stdin.setRawMode = () => {}; process.stdout.columns = 40; process.stdout.rows = 5;");
+  // PATH holds only the fake rex, so no leaf either.
+  const r = spawnSync(process.execPath, ["-r", tty, path.join(__dirname, "hints"), S, B, zoomed, "items", "local", "", ""],
+    { input: keys, timeout: 5000, encoding: "utf8", env: { ...process.env, PATH: dir } });
+  assert.equal(r.status, 0, r.stderr);
+  const calls = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+  for (const [method, body] of calls) if (method === "session.focus_block") assert.deepEqual(body, { session_id: S, block_id: B });
+  return calls.map(([method]) => method);
+}
+
+test("the picker focuses its source pane when it closes: copy, cancel, an error", (t) => {
+  assert.deepEqual(drive(t, "ac"), ["session.focus_block"]);
+  assert.deepEqual(drive(t, "\x1b"), ["session.focus_block"]);
+  assert.deepEqual(drive(t, "x", { broken: true }), ["session.focus_block"]);
+  assert.deepEqual(drive(t, "ac", { zoomed: "1" }), ["session.focus_block", "session.zoom_block"]);
+});
+
+test("edit and tab focus the source pane first, so their new pane keeps the focus", (t) => {
+  assert.deepEqual(drive(t, "ae"), ["session.focus_block", "session.new_split"]);
+  assert.deepEqual(drive(t, "at"), ["session.focus_block", "session.new_window"]);
+});

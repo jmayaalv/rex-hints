@@ -376,20 +376,29 @@ function main() {
     out.write("\x1b[?7h\x1b[?25h\x1b[?1049l");
     if (stdin.isTTY) stdin.setRawMode(false);
   };
+  // Rex focuses the layout's last pane when the picker's layer closes while it
+  // has focus, so hand the focus back first.
+  const focusSource = () => run("rex", ["api", "call", "-s", session, "session.focus_block", "-"], JSON.stringify({ session_id: session, block_id: block }));
   // Errors stay on screen until a key; exit 0 so Rex doesn't keep a dead pane.
   const fail = (e) => {
     if (failing) return;
     failing = true;
     stdin.removeAllListeners("data");
     out.write(`\x1b[?7h\x1b[H\x1b[2J hints: ${String(e?.message ?? e).trim()}\r\n any key closes`);
-    stdin.once("data", () => { restore(); process.exit(0); });
+    stdin.once("data", () => {
+      try { focusSource(); } catch { /* the source may be what failed */ }
+      restore();
+      process.exit(0);
+    });
   };
   const draw = () => out.write(render(state, lines, out.columns, out.rows));
   const finish = (done) => {
     stdin.removeAllListeners("data");
     if (done.action === "move") ctx.prompt = promptOf(tail("vt", 64, { extra_cursor: true }).text, call("modes"), lines);
-    if (done.action !== "cancel") runAction(done.action, done.item, ctx);
     const newPane = ["edit", "tab"].includes(done.action) || (done.action === "open" && leaf && forLeaf(done.item));
+    if (newPane) focusSource(); // before the action, so its new pane keeps the focus
+    if (done.action !== "cancel") runAction(done.action, done.item, ctx);
+    if (!newPane) focusSource(); // after it: the picker copies while it still has the focus
     if (zoomed === "1" && !newPane) {
       run("rex", ["api", "call", "-s", session, "session.zoom_block", "-"], JSON.stringify({ session_id: session, block_id: block, zoom: true }));
     }
