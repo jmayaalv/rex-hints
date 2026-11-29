@@ -62,6 +62,21 @@ test("assignHints: two letters past 26, unique, none a prefix of another", () =>
   assert.ok(hints.every((a) => hints.every((b) => a === b || !b.startsWith(a))));
 });
 
+test("assignHints takes its letters from a given alphabet, in order", () => {
+  const items = (n) => Array.from({ length: n }, (_, row) => ({ row: n - row, col: 0, text: "x/y", kind: "path" }));
+  const hints = (n) => h.assignHints(items(n), "aoe").map((i) => i.hint);
+  assert.deepEqual(hints(3), ["a", "o", "e"]);
+  assert.deepEqual(hints(4), ["aa", "ao", "ae", "oa"]);
+  assert.equal(hints(12).length, 9); // two letters reach no further
+});
+
+test("prepare and prepareJump use the given alphabet", () => {
+  assert.deepEqual(h.prepare(["a/b c/d"], 40, 3, 40, "uh").items.map((i) => i.hint), ["u", "h"]);
+  const jump = h.step(h.prepareJump(["foo fizz"], 40, 3, 40, "uh"), "f");
+  assert.deepEqual(jump.items.map((i) => i.hint), ["u", "h"]);
+  assert.equal(h.step(jump, "h").done.item.text, "fizz");
+});
+
 test("actionsFor lists only the actions that fit", () => {
   const keys = (kind) => h.actionsFor({ kind }).map((a) => a.key).join(",");
   assert.equal(keys("url"), "c,o,m");
@@ -508,6 +523,26 @@ test("init.lua: require(\"rex-hints\").setup{} defines the actions, binds the ke
   const titles = Object.fromEntries(r.actions.map((a) => [a.name, a.title]));
   assert.deepEqual(Object.keys(titles), ["open_url", "hints", "jump", "script"]);
   assert.equal(titles.script, path.join(dir, "rex-hints", "hints"));
+});
+
+test("init.lua: setup takes a valid alphabet and refuses the rest", (t) => {
+  const { spawnSync } = require("node:child_process");
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rex-hints-"));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  fs.symlinkSync(__dirname, path.join(dir, "rex-hints"));
+  const file = path.join(dir, "init.lua");
+  const check = (value) => {
+    fs.writeFileSync(file, `require("rex-hints").setup{ alphabet = ${value} }\n`);
+    return spawnSync("rex", ["config", "check", "--json", file], { encoding: "utf8" });
+  };
+  const good = check('"aoeuidhtns"');
+  if (good.error?.code === "ENOENT") return t.skip("no rex on PATH");
+  assert.deepEqual(JSON.parse(good.stdout).diagnostics, []);
+  for (const bad of ['""', '"a"', '"aoa"', '"AB"', '"a;"', "5", "false"]) {
+    const r = check(bad);
+    assert.match(r.stdout + r.stderr, /alphabet must be/, bad);
+  }
 });
 
 // --- The picker is a row shorter than its pane (a floating layer's frame takes one)

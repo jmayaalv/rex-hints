@@ -8,11 +8,14 @@
 -- setup{ hints = KEY, jump = KEY } changes the keys; false leaves one unbound.
 -- setup{ editor = "nvim" } picks the editor for edit and tab, run in an
 -- interactive zsh. By default it's the shell's `ec` when it has one, else vim.
+-- setup{ alphabet = "aoeuidhtns" } picks the hint letters, best first: two or
+-- more distinct lowercase a-z. By default all 26, QWERTY's home row first.
 
 local M = {}
 
 local terminal = "com.superlogical.terminal"
 local editor = ""  -- setup's; empty: ec or vim
+local alphabet = ""  -- setup's; empty: the script's default
 local HINTS = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)/") .. "/hints"
 M.script = HINTS
 
@@ -55,7 +58,7 @@ local function open_hints(ctx, mode)
           f:close()
         end
         for _, a in ipairs({ ctx.session_id, ctx.block_id, w.zoomed_block_id == ctx.block_id and "1" or "0", mode,
-                             ctx.server and (own_address() or "remote") or "local", editor }) do
+                             ctx.server and (own_address() or "remote") or "local", editor, alphabet }) do
           command[#command + 1] = a
         end
         local _, e = rex.session.new_layer{
@@ -83,6 +86,11 @@ end
 
 function M.setup(opts)
   opts = opts or {}
+  local a = opts.alphabet
+  if a ~= nil and (type(a) ~= "string" or #a < 2 or a:find("[^a-z]") or a:find("(.).*%1")) then
+    error("rex-hints: alphabet must be two or more distinct lowercase letters (a-z)", 2)
+  end
+  alphabet = a or ""
   editor = opts.editor or ""
 
   -- Opens an http(s) URL on this Mac. The picker on another host calls it back

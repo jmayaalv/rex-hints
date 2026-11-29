@@ -51,7 +51,11 @@ rex config reload
 
 That binds Hints to `super+shift+j` and Jump to `super+ctrl+j`. For other keys use
 `setup{ hints = "…", jump = "…" }`, with `false` to leave one unbound; `rex keymap` shows
-what's bound. `editor = "…"` sets the editor (see Needs). A clone somewhere else loads with `dofile("/path/to/rex-hints/init.lua").setup()`.
+what's bound. `editor = "…"` sets the editor (see Needs). `alphabet = "…"` sets the hint
+letters, best first, for a layout other than QWERTY, e.g. Dvorak's
+`alphabet = "aoeuidhtnspyfgcrlqjkxbmwvz"`: two or more distinct lowercase `a`–`z`. Hints
+are at most two letters, so N letters hint at most N² items (the lowest on the
+screen). A clone somewhere else loads with `dofile("/path/to/rex-hints/init.lua").setup()`.
 To update: `git -C ~/.config/rex/rex-hints pull`, then `rex config reload`.
 
 It also defines `open_url`, which the picker on another Rex host calls to open a URL on

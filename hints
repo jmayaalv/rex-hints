@@ -3,9 +3,10 @@
 // pane's screen; type a hint, then c copy, o open, e edit (in a split),
 // t edit in a tab, m move (a click). Mode "jump" is ace-jump: a word's first
 // character, then its hint. Runs in a floating Rex pane; see README.md.
-// Usage: hints SESSION BLOCK ZOOMED(1|0) [items|jump] [local|remote|VIEWER] [EDITOR],
+// Usage: hints SESSION BLOCK ZOOMED(1|0) [items|jump] [local|remote|VIEWER] [EDITOR] [ALPHABET],
 // remote (or the viewer's Rex server address) when the viewer's Rex app is on
-// another machine; EDITOR for edit and tab (by default `ec` or vim). Tests: node --test hints.test.js
+// another machine; EDITOR for edit and tab (by default `ec` or vim); ALPHABET, the
+// hint letters, best first. Tests: node --test hints.test.js
 const path = require("node:path");
 const os = require("node:os");
 const fs = require("node:fs");
@@ -20,7 +21,7 @@ const PATTERNS = [
   ["ipv4", 50, /\b\d{1,3}(?:\.\d{1,3}){3}\b/gu],
 ];
 const TRAILING = /[.,;:!?)\]}>'"`]+$/u;
-const ALPHABET = "asdfghjklqwertyuiopzxcvbnm";
+const ALPHABET = "asdfghjklqwertyuiopzxcvbnm"; // the default hint letters: QWERTY, home row first
 const WIDE = [[0x1100, 0x115f], [0x2e80, 0xa4cf], [0xac00, 0xd7a3], [0xf900, 0xfaff], [0xfe30, 0xfe4f],
   [0xff00, 0xff60], [0xffe0, 0xffe6], [0x20000, 0x3fffd]];
 
@@ -77,12 +78,13 @@ function findItems(lines, cols) {
     .sort((a, b) => a.row - b.row || a.col - b.col);
 }
 
-function assignHints(items) {
-  const order = [...items].sort((a, b) => b.row - a.row || a.col - b.col).slice(0, ALPHABET.length ** 2);
-  const two = order.length > ALPHABET.length;
+// Hints are one or two letters of `alphabet`; items past its length squared get none.
+function assignHints(items, alphabet = ALPHABET) {
+  const order = [...items].sort((a, b) => b.row - a.row || a.col - b.col).slice(0, alphabet.length ** 2);
+  const two = order.length > alphabet.length;
   return order.map((item, i) => ({
     ...item,
-    hint: two ? ALPHABET[Math.floor(i / ALPHABET.length)] + ALPHABET[i % ALPHABET.length] : ALPHABET[i],
+    hint: two ? alphabet[Math.floor(i / alphabet.length)] + alphabet[i % alphabet.length] : alphabet[i],
   }));
 }
 
@@ -175,9 +177,9 @@ function findWords(lines, ch) {
   return items;
 }
 
-const prepareJump = (lines, cols, rows) => ({
+const prepareJump = (lines, cols, rows, width = cols, alphabet = ALPHABET) => ({
   ...initialState([]), mode: "jump", query: null, notice: "",
-  words: (ch) => assignHints(visibleItems(findWords(lines, ch), lines.length, cols, rows)),
+  words: (ch) => assignHints(visibleItems(findWords(lines, ch), lines.length, cols, rows), alphabet),
 });
 
 function step(state, key) {
@@ -270,8 +272,8 @@ function readTail(call, format, bytes, extra = {}) {
 }
 // The picker's starting state: hints on the items a cols x rows picker shows;
 // `width`, the source pane's, is where long paths break.
-const prepare = (lines, cols, rows, width = cols) =>
-  initialState(assignHints(visibleItems(findItems(lines, width), lines.length, cols, rows)));
+const prepare = (lines, cols, rows, width = cols, alphabet = ALPHABET) =>
+  initialState(assignHints(visibleItems(findItems(lines, width), lines.length, cols, rows), alphabet));
 
 const SHELL = "com.superlogical.terminal.shell";
 
@@ -354,7 +356,7 @@ function runAction(action, item, ctx, exec = run, write = (s) => process.stdout.
 }
 
 function main() {
-  const [session, block, zoomed, mode, where, editor] = process.argv.slice(2);
+  const [session, block, zoomed, mode, where, editor, alphabet] = process.argv.slice(2);
   const remote = Boolean(where) && where !== "local";
   const viewer = remote && where !== "remote" ? where : undefined;
   const leaf = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean).map((dir) => path.join(dir, "leaf"))
@@ -370,7 +372,7 @@ function main() {
     const size = call("size");
     const text = tail("text", size.rows * (size.columns * 4 + 1));
     lines = fitRows(visibleScreen(text.text, tail("vt", 4 * size.rows + 64).text, size.rows, text.truncated), out.rows);
-    state = { ...(mode === "jump" ? prepareJump : prepare)(lines, out.columns, out.rows, size.columns), where: { remote, viewer, leaf: Boolean(leaf) } };
+    state = { ...(mode === "jump" ? prepareJump : prepare)(lines, out.columns, out.rows, size.columns, alphabet || undefined), where: { remote, viewer, leaf: Boolean(leaf) } };
   };
   const restore = () => {
     out.write("\x1b[?7h\x1b[?25h\x1b[?1049l");
